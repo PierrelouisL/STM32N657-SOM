@@ -1,0 +1,10 @@
+(version 1)
+(rule "XSPI length"
+  (condition "A.hasNetclass('HyperRAM_*')")
+  (constraint length (max 25mm)))
+(rule "XSPI flash skew"
+  (condition "A.hasNetclass('HyperRAM_Flash') && A.NetName != '/PN1'")
+  (constraint skew (max 1mm)))
+(rule "XSPI ram skew"
+  (condition "A.hasNetclass('HyperRAM_PSRAM') && A.NetName != '/PO0'")
+  (constraint skew (max 1mm)))

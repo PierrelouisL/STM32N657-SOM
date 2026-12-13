@@ -1,10 +1,118 @@
 (version 1)
-(rule "XSPI length"
-  (condition "A.hasNetclass('HyperRAM_*')")
+
+# =====================================================================
+#  XSPI rules - STM32N657 <-> MX25UM51345 (U5, port 2) / W958D8NBYA (U7, port 1)
+#  Stackup: JLC08161H-1080A
+#    Signal layers : F.Cu (L1), In2.Cu (L3), In5.Cu (L6), B.Cu (L8)
+#    Plane layers  : In1.Cu GND, In3.Cu PWR, In4.Cu GND, In6.Cu GND
+#  50 ohm SE widths from the JLC calculator: outer 0.1072 mm, inner 0.1278 mm
+#  Timing: ST allows 200 mil (5.08 mm) matching on N6 XSPI; target here is 1 mm.
+#
+#  Rule order matters: when several rules set the same constraint,
+#  the one LATER in this file wins. Exceptions are therefore at the end.
+#
+#  The CLK nets are split by the series resistors (R43 flash, R38 PSRAM),
+#  and KiCad measures each net separately, so CLK is NOT in the skew rules
+#  below. .
+# =====================================================================
+
+
+# ---------- Impedance: 50 ohm widths per layer ----------
+
+(rule "XSPI 50R outer"
+  (layer outer)
+  (condition "A.hasNetclass('HyperRAM_Flash') || A.hasNetclass('HyperRAM_PSRAM')")
+  (constraint track_width (min 0.1022mm) (opt 0.1072mm) (max 0.1122mm)))
+
+(rule "XSPI 50R inner L3"
+  (layer "In2.Cu")
+  (condition "A.hasNetclass('HyperRAM_Flash') || A.hasNetclass('HyperRAM_PSRAM')")
+  (constraint track_width (min 0.1228mm) (opt 0.1278mm) (max 0.1328mm)))
+
+(rule "XSPI 50R inner L6"
+  (layer "In5.Cu")
+  (condition "A.hasNetclass('HyperRAM_Flash') || A.hasNetclass('HyperRAM_PSRAM')")
+  (constraint track_width (min 0.1228mm) (opt 0.1278mm) (max 0.1328mm)))
+
+
+# ---------- Keep XSPI off the plane layers (no reference = no impedance) ----------
+
+(rule "XSPI not on In1 GND"
+  (layer "In1.Cu")
+  (condition "A.hasNetclass('HyperRAM_Flash') || A.hasNetclass('HyperRAM_PSRAM')")
+  (constraint disallow track))
+
+(rule "XSPI not on In3 PWR"
+  (layer "In3.Cu")
+  (condition "A.hasNetclass('HyperRAM_Flash') || A.hasNetclass('HyperRAM_PSRAM')")
+  (constraint disallow track))
+
+(rule "XSPI not on In4 GND"
+  (layer "In4.Cu")
+  (condition "A.hasNetclass('HyperRAM_Flash') || A.hasNetclass('HyperRAM_PSRAM')")
+  (constraint disallow track))
+
+(rule "XSPI not on In6 GND"
+  (layer "In6.Cu")
+  (condition "A.hasNetclass('HyperRAM_Flash') || A.hasNetclass('HyperRAM_PSRAM')")
+  (constraint disallow track))
+
+
+# ---------- Topology ----------
+
+(rule "XSPI max length"
+  (condition "A.hasNetclass('HyperRAM_Flash') || A.hasNetclass('HyperRAM_PSRAM')")
   (constraint length (max 25mm)))
-(rule "XSPI flash skew"
-  (condition "A.hasNetclass('HyperRAM_Flash') && A.NetName != '/PN1'")
+
+# At most one layer change per net (down and back up = 2 vias).
+# Vias are counted in the length; try to give every net of a group the same
+# number of vias so the via delay cancels out.
+(rule "XSPI max two vias"
+  (condition "A.hasNetclass('HyperRAM_Flash') || A.hasNetclass('HyperRAM_PSRAM')")
+  (constraint via_count (max 2)))
+
+
+# ---------- Timing: data + strobe matching (CLK checked by script) ----------
+
+(rule "Flash DQS + IO0..7 skew"
+  (condition "A.NetName == '/PN0' || A.NetName == '/PN2' || A.NetName == '/PN3' || A.NetName == '/PN4' || A.NetName == '/PN5' || A.NetName == '/PN8' || A.NetName == '/PN9' || A.NetName == '/PN10' || A.NetName == '/PN11'")
   (constraint skew (max 1mm)))
-(rule "XSPI ram skew"
-  (condition "A.hasNetclass('HyperRAM_PSRAM') && A.NetName != '/PO0'")
+
+(rule "PSRAM RWDS + DQ0..7 skew"
+  (condition "A.NetName == '/PO2' || A.NetName == '/PP0' || A.NetName == '/PP1' || A.NetName == '/PP2' || A.NetName == '/PP3' || A.NetName == '/PP4' || A.NetName == '/PP5' || A.NetName == '/PP6' || A.NetName == '/PP7'")
   (constraint skew (max 1mm)))
+
+
+# ---------- Crosstalk: spacing outside the BGA fields ----------
+
+# 2W between XSPI tracks and anything else
+(rule "XSPI spacing 2W"
+  (condition "A.Type == 'Track' && (A.hasNetclass('HyperRAM_Flash') || A.hasNetclass('HyperRAM_PSRAM'))")
+  (constraint clearance (min 0.2mm)))
+
+# 3W around the clocks (both segments of each)
+(rule "XSPI CLK spacing 3W"
+  (condition "A.Type == 'Track' && (A.NetName == '/PN6' || A.NetName == 'Net-(U5-CLK)' || A.NetName == '/PO4' || A.NetName == 'Net-(U7-CK)')")
+  (constraint clearance (min 0.3mm)))
+
+
+# ---------- Exceptions inside the BGA courtyards (must stay last) ----------
+
+# Fan-out between 0.8 mm balls: allow neck-down and normal clearance
+(rule "XSPI BGA neck-down"
+  (condition "(A.hasNetclass('HyperRAM_Flash') || A.hasNetclass('HyperRAM_PSRAM')) && (A.intersectsCourtyard('U1') || A.intersectsCourtyard('U5') || A.intersectsCourtyard('U7'))")
+  (constraint track_width (min 0.09mm) (opt 0.1072mm) (max 0.1328mm)))
+
+(rule "XSPI BGA clearance"
+  (condition "(A.hasNetclass('HyperRAM_Flash') || A.hasNetclass('HyperRAM_PSRAM')) && (A.intersectsCourtyard('U1') || A.intersectsCourtyard('U5') || A.intersectsCourtyard('U7'))")
+  (constraint clearance (min 0.09mm)))
+
+# ---------- Tuner targets (set opt = longest net of the group) ----------
+
+(rule "Flash data length target"
+  (condition "A.NetName == '/PN0' || A.NetName == '/PN2' || A.NetName == '/PN3' || A.NetName == '/PN4' || A.NetName == '/PN5' || A.NetName == '/PN8' || A.NetName == '/PN9' || A.NetName == '/PN10' || A.NetName == '/PN11'")
+  (constraint length (min 9.5mm) (opt 10.2mm) (max 11mm)))
+
+(rule "PSRAM data length target"
+  (condition "A.NetName == '/PO2' || A.NetName == '/PP0' || A.NetName == '/PP1' || A.NetName == '/PP2' || A.NetName == '/PP3' || A.NetName == '/PP4' || A.NetName == '/PP5' || A.NetName == '/PP6' || A.NetName == '/PP7'")
+  (constraint length (min 19mm) (opt 20mm) (max 21mm)))
